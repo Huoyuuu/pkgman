@@ -69,6 +69,7 @@ struct Fixture
     put( root / "make.sh",
          "name=${PWD##*/}\n"
          "echo build:$name >> " + root.string() + "/trace\n"
+         "echo diagnostic:$name\n"
          "if [ \"$name\" = '" + failBuild + "' ]; then exit " +
          to_string( failureStatus ) + "; fi\n"
          "exit 0\n" );
@@ -171,6 +172,27 @@ main()
              "package path logging failed" );
     require( ! read( f.root / "repo" / "a.log" ).empty(),
              "absolute package path was prefixed" );
+
+    // Shared append logs must retain failures when later packages succeed.
+    const auto sharedLog = f.root.parent_path() / "shared.log";
+    put( sharedLog, "existing evidence\n" );
+    require( f.run( { "--deps", "--depsort", "--log",
+                      "--config-set=logmode append",
+                      "--config-set=logfile shared.log",
+                      "--config-set=rmlog_on_success yes" }, "d" ) != 0,
+             "failed build returned success" );
+    const string sharedLogContent = read( sharedLog );
+    require( sharedLogContent.find( "existing evidence" ) != string::npos &&
+             sharedLogContent.find( "diagnostic:d" ) != string::npos &&
+             sharedLogContent.find( "diagnostic:b" ) != string::npos,
+             "shared log removed failure evidence after later success" );
+    require( f.run( { "--deps", "--depsort", "--log",
+                      "--config-set=logmode append",
+                      "--config-set=logfile shared.log",
+                      "--config-set=rmlog_on_success yes" } ) == 0,
+             "successful shared-log transaction failed" );
+    require( ! fs::exists( sharedLog ),
+             "successful transaction did not remove its shared log" );
 
     // A path lookup failure should be reported, not throw filesystem_error.
     require( f.run( { "--log", "--config-set=logfile " +

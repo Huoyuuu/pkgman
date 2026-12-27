@@ -64,7 +64,7 @@ struct Fixture
            const string& failAdd = "", int failureStatus = 1,
            string* diagnostics = nullptr, const string& command = "sysup" )
   {
-    fs::current_path( original );
+    fs::current_path( root.parent_path() );
     put( root / "trace", "" );
     put( root / "make.sh",
          "name=${PWD##*/}\n"
@@ -157,6 +157,26 @@ main()
     require( f.run( mixed ) == 0, "mixed sysup failed" );
     f.expectTrace( ordered );
 
+    // Build steps change directory, including between transactions.
+    require( f.run( { "--deps", "--log",
+                      "--config-set=logfile logs/%n.log" } ) == 0,
+             "relative logging failed" );
+    const auto logs = f.root.parent_path() / "logs";
+    for ( const string name : { "d", "b", "a", "c" } )
+      require( ! read( logs / (name + ".log") ).empty(),
+               "missing log for " + name );
+
+    // %p can turn a pattern into an absolute path.
+    require( f.run( { "--log", "--config-set=logfile %p/%n.log" } ) == 0,
+             "package path logging failed" );
+    require( ! read( f.root / "repo" / "a.log" ).empty(),
+             "absolute package path was prefixed" );
+
+    // A path lookup failure should be reported, not throw filesystem_error.
+    require( f.run( { "--log", "--config-set=logfile " +
+                      string( 4096, 'x' ) + "/%n.log" } ) != 0,
+             "invalid log directory returned success" );
+    f.expectTrace( "" );
     // Group failure must stop the entire mixed sequence, not merely
     // the current operation kind. Without --group, continue as before.
     require( f.run( { "--deps", "--depsort", "--group" }, "c" ) != 0,

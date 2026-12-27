@@ -89,7 +89,7 @@ Transaction::install( Transaction::Transaction_t transactionType )
     const bool update = transactionType == UPDATE ||
       ( transactionType == SYSUP && m_pkgDB->isInstalled( name ) );
 
-    const auto& logFilePath = logPathFromPattern( pkg );
+    string logFilePath;
 
     // Create a transaction log file if logging is enabled,
     // and skip otherwise.
@@ -97,8 +97,16 @@ Transaction::install( Transaction::Transaction_t transactionType )
     if ( ! m_parser->isTest() && m_config->writeLog() )
     {
       // critical errors, return if occurs
+      logFilePath = logPathFromPattern( pkg );
       if ( logFilePath.empty() )
         return m_transactionResult = NO_LOG_FILE;
+
+      if ( fs::path( logFilePath ).is_relative() )
+      {
+        if ( m_config->logBaseDir().empty() )
+          return m_transactionResult = LOG_DIR_FAILURE;
+        logFilePath = m_config->logBaseDir() / logFilePath;
+      }
 
       if ( ! logDirCreate( logFilePath ) )
         return m_transactionResult = LOG_DIR_FAILURE;
